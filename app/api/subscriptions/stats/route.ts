@@ -5,7 +5,7 @@ import {
   BILLING_SUBSCRIPTION_FILTER,
   toMonthlyAmount,
 } from "@/lib/subscription-utils";
-import { subMonths, startOfMonth, endOfMonth, format } from "date-fns";
+import { subMonths, startOfMonth, endOfMonth } from "date-fns";
 
 export async function GET(request: NextRequest) {
   try {
@@ -36,31 +36,28 @@ export async function GET(request: NextRequest) {
     const topCategory =
       Object.entries(categoryTotals).sort((a, b) => b[1] - a[1])[0]?.[0] || "N/A";
 
-    // Single query for last 6 months of transaction spend (optimized)
-    const sixMonthsAgo = startOfMonth(subMonths(new Date(), 5));
-    const transactions = await prisma.transaction.findMany({
-      where: {
-        userId,
-        date: { gte: sixMonthsAgo },
-        amount: { lt: 0 },
-      },
-      select: { amount: true, date: true },
-    });
-
+    // Build monthly trend using Prisma date filters instead of fetching all + in-memory filtering
     const monthlyTrend: Array<{ month: string; amount: number }> = [];
     for (let i = 5; i >= 0; i--) {
       const monthDate = subMonths(new Date(), i);
       const start = startOfMonth(monthDate);
       const end = endOfMonth(monthDate);
 
-      const totalSpend = Math.abs(
-        transactions
-          .filter((t) => t.date >= start && t.date <= end)
-          .reduce((sum, t) => sum + t.amount, 0)
-      );
+      // Use Prisma date range filter directly in the query
+      const monthAggregation = await prisma.transaction.aggregate({
+        where: {
+          userId,
+          date: { gte: start, lte: end },
+          amount: { lt: 0 },
+        },
+        _sum: { amount: true },
+      });
 
+      const totalSpend = Math.abs(monthAggregation._sum.amount || 0);
+
+      const monthLabel = `${monthDate.toLocaleString("en-US", { month: "short" })} ${monthDate.getFullYear()}`;
       monthlyTrend.push({
-        month: format(monthDate, "MMM yyyy"),
+        month: monthLabel,
         amount: Math.round(totalSpend * 100) / 100,
       });
     }

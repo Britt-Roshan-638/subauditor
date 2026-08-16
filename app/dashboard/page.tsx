@@ -22,7 +22,7 @@ import Link from "next/link";
 import { useEffect, useState, useRef, useCallback } from "react";
 import { useSession } from "next-auth/react";
 import { motion } from "framer-motion";
-import { toMonthlyAmount } from "@/lib/subscription-utils";
+import { toMonthlyAmount, isProPlan } from "@/lib/subscription-utils";
 
 const stagger = {
   container: {
@@ -45,54 +45,93 @@ export default function DashboardPage() {
   const subsRef = useRef<HTMLDivElement>(null);
 
   const fetchDashboardData = useCallback(async () => {
-    try {
       setIsLoading(true);
       setError(null);
 
-      const [subsResponse, statsResponse, accountsResponse] = await Promise.all([
-        fetch("/api/subscriptions"),
-        fetch("/api/subscriptions/stats"),
-        fetch("/api/plaid/accounts"),
-      ]);
+      // Fetch subscriptions and stats in parallel, but handle errors independently
+      // so partial data still renders even if one fails.
+      let subsData: any[] = [];
+      let statsData: any = null;
+      let accountsData: any = { accounts: [] };
 
-      if (!subsResponse.ok) {
-        throw new Error(`Failed to fetch subscriptions: ${subsResponse.status}`);
+      try {
+        const subsResponse = await fetch("/api/subscriptions");
+        if (subsResponse.ok) {
+          const data = await subsResponse.json();
+          subsData = data.subscriptions || [];
+        } else {
+          console.warn("Failed to fetch subscriptions:", subsResponse.status);
+        }
+      } catch (err) {
+        console.warn("Failed to fetch subscriptions:", err);
       }
-      if (!statsResponse.ok) {
-        throw new Error(`Failed to fetch stats: ${statsResponse.status}`);
+
+      try {
+        const statsResponse = await fetch("/api/subscriptions/stats");
+        if (statsResponse.ok) {
+          statsData = await statsResponse.json();
+        } else {
+          console.warn("Failed to fetch stats:", statsResponse.status);
+        }
+      } catch (err) {
+        console.warn("Failed to fetch stats:", err);
       }
 
-      const subsData = await subsResponse.json();
-      const statsData = await statsResponse.json();
-      const accountsData = accountsResponse.ok ? await accountsResponse.json() : { accounts: [] };
+      try {
+        const accountsResponse = await fetch("/api/plaid/accounts");
+        if (accountsResponse.ok) {
+          const data = await accountsResponse.json();
+          accountsData = data;
+        }
+      } catch (err) {
+        console.warn("Failed to fetch bank accounts:", err);
+      }
 
-      setSubscriptions(subsData.subscriptions || []);
+      // Only show error state if we have no data at all
+      if (subsData.length === 0 && !statsData) {
+        setError("Failed to load dashboard data. Please try again.");
+      }
+
+      setSubscriptions(subsData);
       setStats(statsData);
       setBankConnected((accountsData.accounts?.length ?? 0) > 0);
-    } catch (err) {
-      console.error("Failed to fetch dashboard data:", err);
-      setError(err instanceof Error ? err.message : "Unknown error");
-    } finally {
       setIsLoading(false);
-    }
-  }, []);
+    }, []);
 
   useEffect(() => {
     fetchDashboardData();
   }, [fetchDashboardData]);
 
   const handleDelete = async (id: string) => {
-    const res = await fetch(`/api/subscriptions/${id}`, { method: "DELETE" });
-    if (res.ok) fetchDashboardData();
+    try {
+      const res = await fetch(`/api/subscriptions/${id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const errText = await res.text();
+        throw new Error(res.status === 404 ? "Subscription not found" : errText || "Failed to delete subscription");
+      }
+      await fetchDashboardData();
+    } catch (err) {
+      console.error("Failed to delete subscription:", err);
+      setError(err instanceof Error ? err.message : "Failed to delete subscription");
+    }
   };
 
   const handleStatusChange = async (id: string, status: string) => {
-    const res = await fetch(`/api/subscriptions/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status }),
-    });
-    if (res.ok) fetchDashboardData();
+    try {
+      const res = await fetch(`/api/subscriptions/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      if (!res.ok) {
+        const errText = await res.text();
+        throw new Error(res.status === 404 ? "Subscription not found" : errText || "Failed to update subscription");
+      }
+      await fetchDashboardData();
+    } catch (err) {
+      console.error("Failed to update subscription:", err);
+      setError(err instanceof Error ? err.message : "Failed to update subscription");
+    }
   };
 
   const scrollToSubscriptions = () => {
@@ -105,7 +144,12 @@ export default function DashboardPage() {
         <Header />
         <main className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-12">
           <div className="text-center py-12">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mb-4" />
+            <div
+              role="status"
+              aria-live="polite"
+              aria-label="Loading your subscriptions"
+              className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mb-4"
+            />
             <p className="text-muted-foreground">Loading your subscriptions...</p>
           </div>
         </main>
@@ -119,8 +163,21 @@ export default function DashboardPage() {
         <Header />
         <main className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-12">
           <div className="text-center py-12">
-            <p className="text-destructive">Failed to load dashboard: {error}</p>
-            <Button onClick={() => fetchDashboardData()}>Retry</Button>
+            <p className="text-destructive" role="alert">Failed to load dashboard: {error}</p>
+            <div className="mt-6 flex items-center justify-center gap-3">
+              <Button
+                onClick={() => fetchDashboardData()}
+                aria-label="Retry loading dashboard"
+              >
+                Retry
+              </Button>
+              <Link href="/onboarding">
+                <Button variant="outline" className="gap-2">
+                  <Landmark className="h-4 w-4" />
+                  Connect bank account
+                </Button>
+              </Link>
+            </div>
           </div>
         </main>
       </div>
@@ -328,6 +385,7 @@ export default function DashboardPage() {
                 <Button
                   onClick={scrollToSubscriptions}
                   className="gap-2 bg-gradient-to-br from-violet to-violet-dim text-primary-foreground shadow-[0_18px_60px_-12px_rgba(167,139,250,0.45)] hover:shadow-[0_18px_60px_-6px_rgba(167,139,250,0.65)] transition-all duration-300"
+                  aria-label="Review your subscriptions"
                 >
                   <ArrowDown className="h-4 w-4" />
                   Review subscriptions

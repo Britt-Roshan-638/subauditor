@@ -36,7 +36,7 @@ const columns = [
 export function Footer() {
   return (
     <footer className="relative border-t border-border bg-background">
-      <div className="pointer-effects-none absolute inset-x-0 -top-32 h-32 bg-gradient-to-b from-transparent to-background" />
+      <div className="pointer-events-none absolute inset-x-0 -top-32 h-32 bg-gradient-to-b from-transparent to-background" />
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-2 gap-12 py-20 md:grid-cols-6">
           <div className="col-span-2">

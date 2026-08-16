@@ -7,6 +7,10 @@ import { PrismaAdapter } from "@next-auth/prisma-adapter";
 import bcrypt from "bcryptjs";
 import prisma from "@/lib/prisma";
 
+if (!process.env.NEXTAUTH_SECRET) {
+  throw new Error("NEXTAUTH_SECRET environment variable is required but missing");
+}
+
 /**
  * NextAuth configuration — supports Credentials (email/password) and Google OAuth.
  * Uses PrismaAdapter so OAuth providers and (optionally) database sessions work cleanly.
@@ -51,7 +55,7 @@ export const authOptions = {
           GoogleProvider({
             clientId: process.env.GOOGLE_CLIENT_ID,
             clientSecret: process.env.GOOGLE_CLIENT_SECRET,
-            allowDangerousEmailAccountLinking: true,
+            allowDangerousEmailAccountLinking: false,
           }),
         ]
       : []),
@@ -88,7 +92,10 @@ export const authOptions = {
   secret: process.env.NEXTAUTH_SECRET,
 };
 
-const SESSION_COOKIE_NAME =
+/**
+ * The session cookie name used by NextAuth, determined by whether the site uses HTTPS.
+ */
+export const SESSION_COOKIE_NAME =
   process.env.NEXTAUTH_URL?.startsWith("https://")
     ? "__Secure-next-auth.session-token"
     : "next-auth.session-token";
@@ -105,9 +112,10 @@ async function readJwtFromRequest(request: NextRequest) {
   try {
     return await decode({
       token: raw,
-      secret: process.env.NEXTAUTH_SECRET || "",
+      secret: process.env.NEXTAUTH_SECRET!,
     });
-  } catch {
+  } catch (err) {
+    console.error("Error decoding JWT token:", err);
     return null;
   }
 }
@@ -129,7 +137,8 @@ export async function getCurrentUser(request?: NextRequest) {
       name: token.name as string,
       image: token.picture as string,
     };
-  } catch {
+  } catch (err) {
+    console.error("Error getting current user from JWT:", err);
     return null;
   }
 }
@@ -137,14 +146,22 @@ export async function getCurrentUser(request?: NextRequest) {
 /**
  * Get the current authenticated user WITH database hydration (for routes that need full User model).
  * Use this when you need fields like plan, razorpayCustomerId, referralCode, etc.
+ * Optionally pass a `select` object to limit returned fields.
  */
-export async function getCurrentUserWithDb(request?: NextRequest) {
+export async function getCurrentUserWithDb(
+  request?: NextRequest,
+  select?: Record<string, boolean | Record<string, boolean>>
+) {
   try {
     if (!request) return null;
     const token = await readJwtFromRequest(request);
     if (!token?.id) return null;
-    return await prisma.user.findUnique({ where: { id: token.id as string } });
-  } catch {
+    return await prisma.user.findUnique({
+      where: { id: token.id as string },
+      ...(select ? { select } : {}),
+    });
+  } catch (err) {
+    console.error("Error getting current user from DB:", err);
     return null;
   }
 }
@@ -152,10 +169,14 @@ export async function getCurrentUserWithDb(request?: NextRequest) {
 /**
  * Require authentication — returns the user or a NextResponse error.
  * Uses stateless JWT by default; pass { hydrate: true } if you need DB fields.
+ * Pass { select } to limit which DB fields are fetched when hydrate is true.
  */
-export async function requireAuth(request: NextRequest, options?: { hydrate?: boolean }) {
+export async function requireAuth(
+  request: NextRequest,
+  options?: { hydrate?: boolean; select?: Record<string, boolean | Record<string, boolean>> }
+) {
   const user = options?.hydrate
-    ? await getCurrentUserWithDb(request)
+    ? await getCurrentUserWithDb(request, options?.select)
     : await getCurrentUser(request);
   if (!user) {
     return {

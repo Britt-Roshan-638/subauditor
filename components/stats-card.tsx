@@ -37,9 +37,9 @@ export function StatsCard({
 
   const trendColor =
     trendDirection === "up"
-      ? "text-green-600 dark:text-green-400"
+      ? "text-success"
       : trendDirection === "down"
-      ? "text-red-600 dark:text-red-400"
+      ? "text-destructive"
       : "text-muted-foreground";
 
   return (

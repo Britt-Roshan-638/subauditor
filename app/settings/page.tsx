@@ -5,6 +5,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { signOut } from "next-auth/react";
 import { Header } from "@/components/header";
 import { motion } from "framer-motion";
 import { Landmark, LogOut, Check, RefreshCcw, CreditCard, Banknote, Gift, Copy, Loader2, ExternalLink } from "lucide-react";
@@ -92,7 +93,7 @@ export default function SettingsPage() {
       const res = await fetch("/api/razorpay/portal", { method: "POST" });
       const data = await res.json();
       if (data.url) {
-        window.location.href = data.url;
+        router.push(data.url);
       } else {
         setManageError(data.error || "Could not load billing portal.");
         setManageLoading(false);
@@ -101,6 +102,10 @@ export default function SettingsPage() {
       setManageError("Network error. Please try again.");
       setManageLoading(false);
     }
+  };
+
+  const handleLogout = () => {
+    signOut({ callbackUrl: "/" });
   };
 
   if (isLoading) {
@@ -474,13 +479,13 @@ export default function SettingsPage() {
             }}
           >
           <Section title="Session">
-            <Link
-              href="/api/auth/signout"
+            <button
+              onClick={handleLogout}
               className="inline-flex items-center gap-2 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-2.5 text-sm text-destructive hover:bg-destructive/10"
             >
               <LogOut className="h-4 w-4" />
               Log out everywhere
-            </Link>
+            </button>
           </Section>
           </motion.div>
         </motion.div>

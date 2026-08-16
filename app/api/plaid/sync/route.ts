@@ -10,6 +10,7 @@ import {
   normalizeFrequency,
 } from "@/lib/subscription-utils";
 import { subDays, format } from "date-fns";
+import crypto from "crypto";
 
 export async function POST(request: NextRequest) {
   try {
@@ -93,79 +94,91 @@ export async function POST(request: NextRequest) {
     let subscriptionsCreated = 0;
     let priceChangesDetected = 0;
 
-    const existingCount = await prisma.subscription.count({
-      where: { userId, status: "active", ...BILLING_SUBSCRIPTION_FILTER },
-    });
-
-    for (const sub of detectedSubscriptions) {
-      const frequency = normalizeFrequency(sub.frequency);
-
-      const existing = await prisma.subscription.findFirst({
-        where: {
-          userId,
-          ...BILLING_SUBSCRIPTION_FILTER,
-          OR: [
-            { plaidTransactionId: sub.plaidTransactionId },
-            { name: { equals: sub.name, mode: "insensitive" } },
-          ],
-        },
+    // Use an interactive transaction to atomically check free plan limit
+    // and create subscriptions to prevent race conditions
+    const result = await prisma.$transaction(async (tx) => {
+      const existingCount = await tx.subscription.count({
+        where: { userId, status: "active", ...BILLING_SUBSCRIPTION_FILTER },
       });
 
-      if (existing) {
-        const amountChanged =
-          Math.abs(existing.amount - sub.amount) / existing.amount > 0.05;
+      let created = 0;
+      let priceChanges = 0;
 
-        if (amountChanged) {
-          await prisma.priceChange.create({
+      for (const sub of detectedSubscriptions) {
+        const frequency = normalizeFrequency(sub.frequency);
+
+        const existing = await tx.subscription.findFirst({
+          where: {
+            userId,
+            ...BILLING_SUBSCRIPTION_FILTER,
+            OR: [
+              { plaidTransactionId: sub.plaidTransactionId },
+              { name: { equals: sub.name, mode: "insensitive" } },
+            ],
+          },
+        });
+
+        if (existing) {
+          const amountChanged =
+            Math.abs(existing.amount - sub.amount) / existing.amount > 0.05;
+          if (amountChanged) {
+            await tx.priceChange.create({
+              data: {
+                id: crypto.randomUUID(),
+                subscriptionId: existing.id,
+                oldAmount: existing.amount,
+                newAmount: sub.amount,
+              },
+            });
+            priceChanges++;
+          }
+
+          await tx.subscription.update({
+            where: { id: existing.id },
             data: {
-              id: crypto.randomUUID(),
-              subscriptionId: existing.id,
-              oldAmount: existing.amount,
-              newAmount: sub.amount,
+              amount: sub.amount,
+              frequency,
+              lastChargeDate: sub.lastChargeDate,
+              nextChargeDate: sub.nextChargeDate,
+              status: "active",
+              updatedAt: new Date(),
             },
           });
-          priceChangesDetected++;
+          continue;
         }
 
-        await prisma.subscription.update({
-          where: { id: existing.id },
-          data: {
-            amount: sub.amount,
-            frequency,
-            lastChargeDate: sub.lastChargeDate,
-            nextChargeDate: sub.nextChargeDate,
-            status: "active",
-            updatedAt: new Date(),
-          },
-        });
-        continue;
+        // Check free plan limit atomically within the transaction
+        if (!isProPlan(user?.plan) && existingCount + created >= FREE_SUBSCRIPTION_LIMIT) {
+          continue;
+        }
+
+        try {
+          await tx.subscription.create({
+            data: {
+              id: crypto.randomUUID(),
+              userId,
+              name: sub.name,
+              amount: sub.amount,
+              frequency,
+              category: sub.category,
+              lastChargeDate: sub.lastChargeDate,
+              nextChargeDate: sub.nextChargeDate,
+              plaidTransactionId: sub.plaidTransactionId,
+              status: "active",
+              updatedAt: new Date(),
+            },
+          });
+          created++;
+        } catch {
+          // Skip duplicates
+        }
       }
 
-      if (!isProPlan(user?.plan) && existingCount + subscriptionsCreated >= FREE_SUBSCRIPTION_LIMIT) {
-        continue;
-      }
+      return { created, priceChanges };
+    });
 
-      try {
-        await prisma.subscription.create({
-          data: {
-            id: crypto.randomUUID(),
-            userId,
-            name: sub.name,
-            amount: sub.amount,
-            frequency,
-            category: sub.category,
-            lastChargeDate: sub.lastChargeDate,
-            nextChargeDate: sub.nextChargeDate,
-            plaidTransactionId: sub.plaidTransactionId,
-            status: "active",
-            updatedAt: new Date(),
-          },
-        });
-        subscriptionsCreated++;
-      } catch {
-        // Skip duplicates
-      }
-    }
+    subscriptionsCreated = result.created;
+    priceChangesDetected = result.priceChanges;
 
     return NextResponse.json({
       success: true,

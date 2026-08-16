@@ -4,12 +4,14 @@
 
 import { useEffect, useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Check, Loader2, AlertCircle } from "lucide-react";
+import { Check, Loader2, AlertCircle, ShieldCheck } from "lucide-react";
+import loadScript from "@/lib/loadScript";
 
 function CheckoutContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [isLoading, setIsLoading] = useState(true);
+  const [isVerifying, setIsVerifying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
 
@@ -33,8 +35,8 @@ function CheckoutContent() {
           return;
         }
 
-        // Load Razorpay SDK
-        await loadRazorpayScript();
+        // Load Razorpay SDK using shared utility
+        await loadScript("https://checkout.razorpay.com/v1/checkout.js");
 
         const options = {
           key: keyId,
@@ -43,8 +45,9 @@ function CheckoutContent() {
           description: "Pro Plan - Monthly",
           image: "/logo.png",
           handler: async function (response: any) {
-            // Handle successful payment
-            setIsLoading(true);
+            // Handle successful payment — verify with server
+            setIsLoading(false);
+            setIsVerifying(true);
             try {
               // Verify payment on server
               const verifyResponse = await fetch("/api/razorpay/verify-payment", {
@@ -59,24 +62,25 @@ function CheckoutContent() {
 
               const verifyResult = await verifyResponse.json();
               if (verifyResult.success) {
+                setIsVerifying(false);
                 setSuccess(true);
                 // Redirect to dashboard after a brief delay
                 setTimeout(() => {
                   router.push("/dashboard?payment=success");
                 }, 1500);
               } else {
+                setIsVerifying(false);
                 setError("Payment verification failed!");
-                setIsLoading(false);
               }
             } catch (err) {
               console.error("Error verifying payment:", err);
+              setIsVerifying(false);
               setError("Payment verification failed!");
-              setIsLoading(false);
             }
           },
           prefill: {
-            name: "", // Will be filled from user data
-            email: "", // Will be filled from user data
+            name: "",
+            email: "",
             contact: "",
           },
           notes: {
@@ -104,6 +108,22 @@ function CheckoutContent() {
 
     initializePayment();
   }, [router, searchParams]);
+
+  if (isVerifying) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-br from-violet to-violet-dim p-6">
+        <div className="text-center">
+          <ShieldCheck className="mx-auto h-12 w-12 text-primary-foreground animate-pulse" />
+          <p className="mt-4 text-xl font-semibold text-primary-foreground">
+            Verifying payment...
+          </p>
+          <p className="mt-2 text-sm text-primary-foreground/70">
+            Please wait while we confirm your transaction.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   if (isLoading) {
     return (
@@ -154,23 +174,6 @@ function CheckoutContent() {
   }
 
   return null;
-}
-
-// Helper function to load Razorpay script
-function loadRazorpayScript(): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if ((window as any).Razorpay) {
-      resolve();
-      return;
-    }
-
-    const script = document.createElement("script");
-    script.src = "https://checkout.razorpay.com/v1/checkout.js";
-    script.async = true;
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error("Failed to load Razorpay SDK"));
-    document.body.appendChild(script);
-  });
 }
 
 export default function RazorpayCheckoutPage() {

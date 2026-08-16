@@ -2,29 +2,18 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import crypto from 'crypto';
 
-// --- In-memory dedup cache — evicts entries older than 1 hour ---
-const processedEvents = new Map<string, number>();
-const EVENT_TTL_MS = 60 * 60 * 1000; // 1 hour
-
-function cleanupCache() {
-  const now = Date.now();
-  Array.from(processedEvents.entries()).forEach(([key, timestamp]) => {
-    if (now - timestamp > EVENT_TTL_MS) {
-      processedEvents.delete(key);
-    }
+/**
+ * Check if a payment event has already been processed by querying the
+ * RazorpayPayment table for the razorpayPaymentId.
+ * For non-payment events (subscription.*), we rely on the natural idempotency
+ * of the handlers (find + update on a unique customer ID).
+ */
+async function isPaymentEventProcessed(paymentId: string): Promise<boolean> {
+  const existing = await prisma.razorpayPayment.findUnique({
+    where: { razorpayPaymentId: paymentId },
+    select: { id: true },
   });
-}
-
-function getEventId(event: any): string {
-  // Razorpay events have an id field at the top level
-  if (event.id) return event.id;
-
-  // Fallback: use event type + entity id + created_at
-  const entity = event.payload?.subscription?.entity || event.payload?.payment?.entity;
-  if (entity?.id) {
-    return `${event.event}:${entity.id}:${entity.created_at || ''}`;
-  }
-  return `${event.event}:${JSON.stringify(event.payload).slice(0, 100)}`;
+  return existing !== null;
 }
 
 export async function POST(request: NextRequest) {
@@ -66,14 +55,19 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  // --- Idempotency guard: skip already-processed events ---
-  cleanupCache();
-  const eventId = getEventId(event);
-  if (processedEvents.has(eventId)) {
-    console.log(`Duplicate webhook event ignored: ${eventId}`);
-    return NextResponse.json({ received: true, duplicate: true });
+  // --- Idempotency guard: check database for payment events ---
+  // For payment.captured / payment.failed events, check if the paymentId
+  // already exists in the RazorpayPayment table (database-backed dedup).
+  // For subscription events, handlers are naturally idempotent.
+  const paymentEntity =
+    event.payload?.payment?.entity;
+  if (paymentEntity?.id) {
+    const alreadyProcessed = await isPaymentEventProcessed(paymentEntity.id);
+    if (alreadyProcessed) {
+      console.log(`Duplicate payment event ignored: ${paymentEntity.id}`);
+      return NextResponse.json({ received: true, duplicate: true });
+    }
   }
-  processedEvents.set(eventId, Date.now());
 
   try {
     switch (event.event) {

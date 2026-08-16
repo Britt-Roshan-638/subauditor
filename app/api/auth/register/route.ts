@@ -8,6 +8,22 @@ function generateReferralCode(name: string, email: string): string {
   return `${base || "USER"}-${suffix}`;
 }
 
+/**
+ * Basic email format validation: checks for @ and a domain after it.
+ */
+function isValidEmail(email: string): boolean {
+  // Must contain exactly one @, followed by a domain with at least one dot
+  const parts = email.split("@");
+  if (parts.length !== 2) return false;
+  const [local, domain] = parts;
+  if (!local || !domain) return false;
+  if (!domain.includes(".")) return false;
+  // Domain must have non-empty parts separated by dots
+  const domainParts = domain.split(".");
+  if (domainParts.some((p) => p.length === 0)) return false;
+  return true;
+}
+
 export async function POST(req: NextRequest) {
   try {
     const { email, name, password, referralCode } = await req.json();
@@ -37,14 +53,21 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    // Optional: add email format validation
+
+    // Normalize email
+    const normalizedEmail = email.trim().toLowerCase();
+
+    // Validate email format
+    if (!isValidEmail(normalizedEmail)) {
+      return NextResponse.json(
+        { error: "Invalid email format" },
+        { status: 400 }
+      );
+    }
 
     // TODO: Implement rate limiting to prevent brute force/account enumeration
     // For example, limit registration attempts per IP or per email domain.
     // In production, consider using a Redis-based rate limiter or Vercel Edge Middleware.
-
-    // Normalize email
-    const normalizedEmail = email.trim().toLowerCase();
 
     // Check if user already exists
     const existingUser = await prisma.user.findUnique({

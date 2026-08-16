@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 // components/subscription-card.tsx — single subscription row for the dashboard list.
 
 import { formatCurrency, formatRelativeDate } from "@/lib/utils";
@@ -9,6 +10,7 @@ import {
   CheckCircle2,
   XCircle,
   Clock,
+  AlertTriangle,
 } from "lucide-react";
 import {
   DropdownMenu,
@@ -17,6 +19,14 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 export interface Subscription {
   id: string;
@@ -87,6 +97,7 @@ export function SubscriptionCard({ subscription, onDelete, onStatusChange }: Sub
   const categoryColor =
     categoryColors[subscription.category] || categoryColors["Other"];
   const freqKey = subscription.frequency === "yearly" ? "annual" : subscription.frequency;
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
 
   const handleCancel = () => {
     if (onStatusChange) {
@@ -95,9 +106,10 @@ export function SubscriptionCard({ subscription, onDelete, onStatusChange }: Sub
   };
 
   const handleDelete = () => {
-    if (onDelete && confirm(`Remove ${subscription.name} from your audit?`)) {
+    if (onDelete) {
       onDelete(subscription.id);
     }
+    setDeleteDialogOpen(false);
   };
 
   return (
@@ -158,7 +170,7 @@ export function SubscriptionCard({ subscription, onDelete, onStatusChange }: Sub
             <Button
               variant="ghost"
               size="icon"
-              className="h-8 w-8 opacity-0 transition-opacity group-hover:opacity-100"
+              className="h-8 w-8"
             >
               <MoreVertical className="h-4 w-4" />
             </Button>
@@ -169,13 +181,38 @@ export function SubscriptionCard({ subscription, onDelete, onStatusChange }: Sub
             </DropdownMenuItem>
             <DropdownMenuItem
               className="text-destructive focus:text-destructive"
-              onClick={handleDelete}
+              onClick={() => setDeleteDialogOpen(true)}
             >
               Remove from audit
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+
+      <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Remove subscription?</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to remove <strong>{subscription.name}</strong> from your audit? This action cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setDeleteDialogOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={handleDelete}
+            >
+              Remove
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

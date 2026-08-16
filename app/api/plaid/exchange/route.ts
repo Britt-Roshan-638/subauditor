@@ -3,6 +3,11 @@ import { exchangePublicToken, getAccounts } from "@/lib/plaid";
 import prisma from "@/lib/prisma";
 import { getServerSession } from "@/lib/auth";
 
+const PLAID_ACCOUNT_LIMITS: Record<string, number> = {
+  free: 1,
+  pro: 10,
+};
+
 export async function POST(request: NextRequest) {
   try {
     const session = await getServerSession(request);
@@ -25,6 +30,32 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: "publicToken appears to be invalid" },
         { status: 400 }
+      );
+    }
+
+    // Check user plan and existing Plaid account limits
+    const user = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: { plan: true },
+    });
+
+    if (!user) {
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
+    }
+
+    const plan = user.plan || "free";
+    const maxAccounts = PLAID_ACCOUNT_LIMITS[plan] || PLAID_ACCOUNT_LIMITS.free;
+
+    const existingAccountCount = await prisma.plaidAccount.count({
+      where: { userId: session.user.id },
+    });
+
+    if (existingAccountCount >= maxAccounts) {
+      return NextResponse.json(
+        {
+          error: `Your ${plan} plan allows a maximum of ${maxAccounts} linked bank account${maxAccounts > 1 ? "s" : ""}. Please upgrade to link more accounts.`,
+        },
+        { status: 403 }
       );
     }
 

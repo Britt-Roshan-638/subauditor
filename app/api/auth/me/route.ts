@@ -1,24 +1,31 @@
 // app/api/auth/me/route.ts
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth";
-import { Prisma } from "@prisma/client";
+import { getCurrentUserWithDb } from "@/lib/auth";
 
 export async function GET(request: NextRequest) {
-  const { user, error } = await requireAuth(request, { hydrate: true });
-  if (error) return error;
+  // Use getCurrentUserWithDb directly with select to avoid union type narrowing issues
+  const user = await getCurrentUserWithDb(request, {
+    id: true,
+    email: true,
+    name: true,
+    plan: true,
+    razorpayCustomerId: true,
+    referralCode: true,
+  });
 
-  // hydrate: true guarantees full Prisma User with plan, razorpayCustomerId, referralCode
-  const userWithPlan = user as Prisma.UserGetPayload<{}>;
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized. Please log in." }, { status: 401 });
+  }
 
   return NextResponse.json({
     user: {
-      id: userWithPlan.id,
-      email: userWithPlan.email,
-      name: userWithPlan.name,
-      plan: userWithPlan.plan,
-      razorpayCustomerId: userWithPlan.razorpayCustomerId,
-      referralCode: userWithPlan.referralCode,
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      plan: user.plan,
+      razorpayCustomerId: user.razorpayCustomerId,
+      referralCode: user.referralCode,
     },
   });
 }

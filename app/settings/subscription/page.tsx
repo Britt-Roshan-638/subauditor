@@ -254,8 +254,8 @@ export default function SubscriptionManagementPage() {
           <div
             className={`mt-6 flex items-center gap-3 rounded-xl border px-4 py-3 text-sm ${
               feedback.type === "success"
-                ? "border-green-200 bg-green-50 text-green-800 dark:border-green-800 dark:bg-green-900/20 dark:text-green-300"
-                : "border-red-200 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300"
+                ? "border-success/30 bg-success/10 text-success"
+                : "border-destructive/30 bg-destructive/10 text-destructive"
             }`}
           >
             {feedback.type === "success" ? (

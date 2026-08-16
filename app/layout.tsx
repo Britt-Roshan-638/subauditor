@@ -33,9 +33,15 @@ export default function RootLayout({
     >
       <body className="min-h-screen bg-background font-sans antialiased">
         <AuthProvider>
+          <a
+            href="#main-content"
+            className="sr-only focus:not-sr-only focus:absolute focus:z-[200] focus:left-4 focus:top-4 focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground"
+          >
+            Skip to content
+          </a>
           <div
             aria-hidden="true"
-            className="noise-overlay fixed inset-0 z-[100] pointer-events-none"
+            className="noise-overlay fixed inset-0 z-[40] pointer-events-none"
           />
           {children}
       </AuthProvider>

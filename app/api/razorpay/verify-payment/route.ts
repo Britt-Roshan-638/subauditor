@@ -20,6 +20,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Idempotency check: if this paymentId was already verified, skip processing
+    const existingPayment = await prisma.razorpayPayment.findUnique({
+      where: { razorpayPaymentId: paymentId },
+      select: { id: true, status: true },
+    });
+
+    if (existingPayment && existingPayment.status === "captured") {
+      console.log(`Payment ${paymentId} already verified (idempotent skip)`);
+      return NextResponse.json({ success: true, alreadyProcessed: true });
+    }
+
     // Verify the payment signature using timing-safe comparison
     // For subscription payments, Razorpay signs with: payment_id|subscription_id
     const shasum = crypto.createHmac('sha256', process.env.RAZORPAY_KEY_SECRET || "");
@@ -49,7 +60,7 @@ export async function POST(request: NextRequest) {
       data: { plan: "pro" },
     });
 
-    // Record payment for tracking (idempotent)
+    // Record payment for tracking (idempotent via upsert)
     await prisma.razorpayPayment.upsert({
       where: { razorpayPaymentId: paymentId },
       update: {

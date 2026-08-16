@@ -17,7 +17,7 @@ export default function NotFound() {
 
       <div className="relative z-10 text-center">
         {/* Large 404 */}
-        <h1 className="font-display text-[10rem] leading-none font-normal tracking-tightest text-violet/20 sm:text-[14rem] select-none">
+        <h1 aria-hidden="true" className="font-display text-[10rem] leading-none font-normal tracking-tightest text-violet/20 sm:text-[14rem] select-none">
           404
         </h1>
 

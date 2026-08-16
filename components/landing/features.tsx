@@ -19,7 +19,7 @@ const features = [
     eyebrow: "BANK-LINK",
     title: "Read-only bank sync",
     body:
-      "Connect any US bank through Plaid in one tap. We see your transactions, your transactions, your money never moves.",
+      "Connect any US bank through Plaid in one tap. We see your transactions, your money never moves.",
     accent: "#67e8f9",
   },
   {

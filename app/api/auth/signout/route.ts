@@ -1,8 +1,10 @@
 // app/api/auth/signout/route.ts
 import { NextRequest, NextResponse } from "next/server";
+import { SESSION_COOKIE_NAME } from "@/lib/auth";
 
 function clearSessionCookies(response: NextResponse) {
-  response.cookies.set("next-auth.session-token", "", {
+  // Clear the primary session cookie determined by environment (secure vs non-secure)
+  response.cookies.set(SESSION_COOKIE_NAME, "", {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
@@ -10,7 +12,13 @@ function clearSessionCookies(response: NextResponse) {
     path: "/",
   });
 
-  response.cookies.set("__Secure-next-auth.session-token", "", {
+  // Also clear the alternate variant to handle any mismatch
+  const altCookie =
+    SESSION_COOKIE_NAME === "__Secure-next-auth.session-token"
+      ? "next-auth.session-token"
+      : "__Secure-next-auth.session-token";
+
+  response.cookies.set(altCookie, "", {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",

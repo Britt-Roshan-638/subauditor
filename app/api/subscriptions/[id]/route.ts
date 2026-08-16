@@ -8,6 +8,8 @@ import {
   normalizeFrequency,
 } from "@/lib/subscription-utils";
 
+const VALID_STATUSES = ["active", "inactive", "cancelled", "trial"];
+
 export async function PATCH(
   request: NextRequest,
   { params }: { params: { id: string } }
@@ -27,6 +29,15 @@ export async function PATCH(
     }
 
     const body = await request.json();
+
+    // Validate status upfront — return 400 for invalid status
+    if (body.status && !VALID_STATUSES.includes(body.status)) {
+      return NextResponse.json(
+        { error: `Invalid status. Must be one of: ${VALID_STATUSES.join(", ")}` },
+        { status: 400 }
+      );
+    }
+
     const data: Record<string, unknown> = { updatedAt: new Date() };
 
     if (body.name?.trim()) data.name = body.name.trim();
@@ -46,10 +57,7 @@ export async function PATCH(
     if (body.frequency) data.frequency = normalizeFrequency(body.frequency);
     if (body.category) data.category = body.category;
     if (body.status) {
-      const validStatuses = ["active", "inactive", "cancelled", "trial"];
-      if (validStatuses.includes(body.status)) {
-        data.status = body.status;
-      }
+      data.status = body.status;
     }
 
     const updated = await prisma.subscription.update({

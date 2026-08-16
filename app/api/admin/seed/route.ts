@@ -1,7 +1,8 @@
-// app/api/admin/seed/route.ts — seed test subscriptions & grant Pro without Razorpay.
+// app/api/admin/seed/route.ts — seed test subscriptions.
 // POST /api/admin/seed  — creates test data for the authenticated user.
-// POST /api/admin/seed?pro=true  — also upgrades the user to Pro.
 // POST /api/admin/seed?reset=true  — deletes all existing subscriptions first.
+// NOTE: The ?pro=true parameter is intentionally NOT supported in production.
+//       Admin users must be upgraded through the proper Razorpay billing flow.
 
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
@@ -188,7 +189,7 @@ export async function POST(request: NextRequest) {
     const userId = session.user.id;
     const url = new URL(request.url);
     const shouldReset = url.searchParams.get("reset") === "true";
-    const shouldGrantPro = url.searchParams.get("pro") === "true";
+    // Pro upgrade removed for production — billing must go through Razorpay
 
     // Optionally reset all existing subscriptions + price changes
     if (shouldReset) {
@@ -240,19 +241,6 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Grant Pro if requested
-    if (shouldGrantPro) {
-      await prisma.user.update({
-        where: { id: userId },
-        data: {
-          plan: "pro",
-          ...(session.user.email
-            ? { referralCode: `${session.user.email.split("@")[0].toUpperCase()}-PRO` }
-            : {}),
-        },
-      });
-    }
-
     // Fetch the updated user
     const user = await prisma.user.findUnique({
       where: { id: userId },
@@ -273,7 +261,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: `Created ${createdCount} test subscriptions${shouldGrantPro ? " and granted Pro access" : ""}.`,
+      message: `Created ${createdCount} test subscriptions.`,
       created: createdCount,
       skipped: TEST_SUBSCRIPTIONS.length - createdCount,
       totalMonthlySpend: Math.round(totalMonthly * 100) / 100,
